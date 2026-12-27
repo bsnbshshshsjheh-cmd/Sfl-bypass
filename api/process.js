@@ -1,9 +1,15 @@
 
 const express = require("express");
-
 const app = express();
 
 app.use(express.json({ limit: "10kb" }));
+
+const ALLOWED_HOSTS = [
+  "safefileku.com",
+  "www.safefileku.com",
+  "sfl.gl",
+  "www.sfl.gl"
+];
 
 app.post("/api/process", (req, res) => {
   try {
@@ -20,19 +26,6 @@ app.post("/api/process", (req, res) => {
 
     try {
       parsed = new URL(url.trim());
-
-      // Mendukung Google redirect yang menunjuk
-      // langsung ke domain SafeFileKu.
-      if (
-        parsed.hostname === "www.google.com" &&
-        parsed.pathname === "/url"
-      ) {
-        const target = parsed.searchParams.get("url");
-
-        if (!target) throw new Error("Invalid redirect");
-
-        parsed = new URL(target);
-      }
     } catch {
       return res.status(400).json({
         success: false,
@@ -40,41 +33,33 @@ app.post("/api/process", (req, res) => {
       });
     }
 
-    const host = parsed.hostname.toLowerCase();
-
     if (
-      !["safefileku.com", "www.safefileku.com"].includes(host) ||
       parsed.protocol !== "https:" ||
+      !ALLOWED_HOSTS.includes(parsed.hostname.toLowerCase()) ||
       parsed.username ||
       parsed.password ||
-      parsed.port
+      parsed.port ||
+      parsed.pathname === "/"
     ) {
       return res.status(400).json({
         success: false,
-        message: "URL bukan link SafeFileKu yang valid."
-      });
-    }
-
-    if (parsed.pathname === "/" || parsed.pathname === "") {
-      return res.status(400).json({
-        success: false,
-        message: "Masukkan link file SafeFileKu, bukan halaman utama."
+        message: "Link SafeFileKu tidak valid."
       });
     }
 
     return res.json({
       success: true,
-      message: "URL SafeFileKu berhasil divalidasi.",
+      message: "Link SFL berhasil dikenali!",
       originalUrl: parsed.href,
       destination: null,
-      integration: "unavailable",
-      note: "Pengambilan URL tujuan otomatis memerlukan integrasi resmi SafeFileKu."
+      integration: "pending",
+      note: "Link berhasil divalidasi. Pengambilan link tujuan membutuhkan integrasi resmi SafeFileKu."
     });
 
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "Terjadi kesalahan server."
+      message: "Internal server error."
     });
   }
 });
