@@ -12,7 +12,7 @@ app.post("/api/process", async (req, res) => {
     if (!key) {
       return res.status(500).json({
         success: false,
-        message: "RUANGAPI_KEY belum dipasang."
+        message: "RUANGAPI_KEY belum dipasang di Vercel."
       });
     }
 
@@ -23,20 +23,28 @@ app.post("/api/process", async (req, res) => {
       });
     }
 
-    const input = new URL(url.trim());
+    let parsed;
+
+    try {
+      parsed = new URL(url.trim());
+    } catch {
+      return res.status(400).json({
+        success: false,
+        message: "Format URL tidak valid."
+      });
+    }
 
     if (
-      input.protocol !== "https:" ||
+      parsed.protocol !== "https:" ||
       !["sfl.gl", "www.sfl.gl",
         "safelinku.com", "www.safelinku.com",
-        "safefileku.com", "www.safefileku.com",
         "linku.to", "lokerwfh.net"
-      ].includes(input.hostname.toLowerCase()) ||
-      input.username || input.password || input.port
+      ].includes(parsed.hostname.toLowerCase()) ||
+      parsed.username || parsed.password || parsed.port
     ) {
       return res.status(400).json({
         success: false,
-        message: "Domain tidak dikenali."
+        message: "Domain tidak didukung."
       });
     }
 
@@ -44,7 +52,7 @@ app.post("/api/process", async (req, res) => {
       "https://api.ruangapi.id/v1/bypass-tools:safelinku/resolve"
     );
 
-    endpoint.searchParams.set("url", input.href);
+    endpoint.searchParams.set("url", parsed.href);
 
     const response = await fetch(endpoint, {
       method: "GET",
@@ -55,12 +63,28 @@ app.post("/api/process", async (req, res) => {
       signal: AbortSignal.timeout(30000)
     });
 
-    const data = await response.json();
+    const raw = await response.text();
+
+    let data;
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = {};
+    }
+
+    console.log("RUANGAPI STATUS:", response.status);
+    console.log("RUANGAPI RESPONSE:", JSON.stringify(data));
 
     if (!response.ok || data.status !== "success") {
       return res.status(502).json({
         success: false,
-        message: data.message || "API gagal memproses URL."
+        message:
+          data.message ||
+          data.error ||
+          `RuangAPI HTTP ${response.status}`,
+        providerStatus: response.status,
+        providerCode: data.code || null
       });
     }
 
@@ -69,13 +93,13 @@ app.post("/api/process", async (req, res) => {
     if (typeof finalUrl !== "string") {
       return res.status(502).json({
         success: false,
-        message: "URL tujuan tidak ditemukan dalam respons API."
+        message: "Respons API tidak memiliki content.finalUrl."
       });
     }
 
-    const destination = new URL(finalUrl);
+    let destination = new URL(finalUrl);
 
-    if (!["http:", "https:"].includes(destination.protocol)) {
+    if (!["https:", "http:"].includes(destination.protocol)) {
       return res.status(502).json({
         success: false,
         message: "URL tujuan tidak valid."
@@ -89,11 +113,13 @@ app.post("/api/process", async (req, res) => {
     });
 
   } catch (error) {
-    console.error("PROCESS ERROR:", error.message);
+    console.error("SERVER ERROR:", error.message);
 
     return res.status(500).json({
       success: false,
-      message: "Kesalahan server: " + error.message
+      message: error.name === "TimeoutError"
+        ? "RuangAPI mengalami timeout."
+        : "Kesalahan server: " + error.message
     });
   }
 });
